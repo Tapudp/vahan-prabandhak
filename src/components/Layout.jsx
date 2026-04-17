@@ -1,8 +1,8 @@
-import { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
-import { useActiveRole } from '../contexts/ActiveRoleContext';
-import { roleTitle, roleSubtitle } from '../lib/roles';
+import { useState, useRef, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../contexts/AuthContext";
+import { useActiveRole } from "../contexts/ActiveRoleContext";
+import { roleTitle, roleSubtitle } from "../lib/roles";
 
 export default function Layout({ children }) {
   const { tenant, profile, roles, signOut } = useAuth();
@@ -18,16 +18,17 @@ export default function Layout({ children }) {
         setMenuOpen(false);
       }
     }
-    if (menuOpen) document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
+    if (menuOpen) document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
   }, [menuOpen]);
 
-  const tenantName = tenant?.branding_config?.shortName || tenant?.name || 'Pravas';
-  const initials = (profile?.full_name || 'U')
-    .split(' ')
+  const tenantName =
+    tenant?.branding_config?.shortName || tenant?.name || "Pravas";
+  const initials = (profile?.full_name || "U")
+    .split(" ")
     .map((s) => s[0])
     .slice(0, 2)
-    .join('')
+    .join("")
     .toUpperCase();
 
   return (
@@ -38,7 +39,7 @@ export default function Layout({ children }) {
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className="w-7 h-7 rounded-md flex items-center justify-center text-[10px] font-bold tracking-tight text-paper shrink-0"
-              style={{ backgroundColor: 'var(--accent)' }}
+              style={{ backgroundColor: "var(--accent)" }}
             >
               {tenantName.slice(0, 2).toUpperCase()}
             </div>
@@ -47,7 +48,7 @@ export default function Layout({ children }) {
                 {tenantName}
               </div>
               <div className="font-display text-sm leading-tight truncate">
-                {activeRole ? roleTitle(activeRole) : 'Pravas'}
+                {activeRole ? roleTitle(activeRole) : "Pravas"}
               </div>
             </div>
           </div>
@@ -88,7 +89,8 @@ export default function Layout({ children }) {
                     {profile?.full_name}
                   </div>
                   <div className="text-xs text-ink-mute mt-0.5">
-                    {roles.length} role{roles.length === 1 ? '' : 's'} · {tenant?.name}
+                    {roles.length} role{roles.length === 1 ? "" : "s"} ·{" "}
+                    {tenant?.name}
                   </div>
                 </div>
 
@@ -100,7 +102,9 @@ export default function Layout({ children }) {
                     <div className="text-sm font-medium text-ink mt-0.5">
                       {roleTitle(activeRole)}
                     </div>
-                    <div className="text-xs text-ink-mute">{roleSubtitle(activeRole)}</div>
+                    <div className="text-xs text-ink-mute">
+                      {roleSubtitle(activeRole)}
+                    </div>
                   </div>
                 )}
 
@@ -108,7 +112,7 @@ export default function Layout({ children }) {
                   <button
                     onClick={() => {
                       setMenuOpen(false);
-                      navigate('/select-role');
+                      navigate("/select-role");
                     }}
                     className="w-full text-left px-4 py-2.5 text-sm hover:bg-paper-soft transition-colors flex items-center gap-2"
                   >
@@ -130,7 +134,7 @@ export default function Layout({ children }) {
                   onClick={async () => {
                     setMenuOpen(false);
                     await signOut();
-                    navigate('/login');
+                    navigate("/login");
                   }}
                   className="w-full text-left px-4 py-2.5 text-sm hover:bg-paper-soft transition-colors text-ink/70"
                 >
@@ -148,8 +152,8 @@ export default function Layout({ children }) {
 
       <footer className="border-t border-ink/10 py-4">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 text-[11px] text-ink-mute flex justify-between">
-          <span>Pravas · Phase 0</span>
-          <span className="font-mono">v0.1.0</span>
+          <span>Pravas · Phase 1</span>
+          <span className="font-mono">v0.2.0</span>
         </div>
       </footer>
     </div>

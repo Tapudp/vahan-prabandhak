@@ -1,18 +1,20 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './contexts/AuthContext';
-import { ActiveRoleProvider } from './contexts/ActiveRoleContext';
-import ProtectedRoute from './components/ProtectedRoute';
-import Layout from './components/Layout';
+import { Routes, Route, Navigate } from "react-router-dom";
+import { AuthProvider } from "./contexts/AuthContext";
+import { ActiveRoleProvider } from "./contexts/ActiveRoleContext";
+import ProtectedRoute from "./components/ProtectedRoute";
+import Layout from "./components/Layout";
 
-import Login from './pages/Login';
-import SelectRole from './pages/SelectRole';
-import NoProfile from './pages/NoProfile';
-import NotFound from './pages/NotFound';
+import Login from "./pages/Login";
+import SelectRole from "./pages/SelectRole";
+import NoProfile from "./pages/NoProfile";
+import NotFound from "./pages/NotFound";
 
-import TenantAdminDashboard from './pages/TenantAdminDashboard';
-import MukhyaDashboard from './pages/MukhyaDashboard';
-import VahanDashboard from './pages/VahanDashboard';
-import DepartmentPlaceholder from './pages/DepartmentPlaceholder';
+import TenantAdminDashboard from "./pages/TenantAdminDashboard";
+import AdminUsers from "./pages/AdminUsers";
+import MukhyaDashboard from "./pages/MukhyaDashboard";
+import VahanDashboard from "./pages/VahanDashboard";
+import VahanCreateRequest from "./pages/VahanCreateRequest";
+import DepartmentPlaceholder from "./pages/DepartmentPlaceholder";
 
 export default function App() {
   return (
@@ -36,6 +38,16 @@ export default function App() {
             }
           />
           <Route
+            path="/admin/users"
+            element={
+              <ProtectedRoute requireRole="tenant_admin">
+                <Layout>
+                  <AdminUsers />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/mukhya"
             element={
               <ProtectedRoute requireRole="mukhya_prabandhak">
@@ -48,7 +60,10 @@ export default function App() {
           <Route
             path="/vahan"
             element={
-              <ProtectedRoute requireRole="department_prabandhak" requireDepartment="vahan">
+              <ProtectedRoute
+                requireRole="department_prabandhak"
+                requireDepartment="vahan"
+              >
                 <Layout>
                   <VahanDashboard />
                 </Layout>
@@ -56,9 +71,25 @@ export default function App() {
             }
           />
           <Route
+            path="/vahan/new"
+            element={
+              <ProtectedRoute
+                requireRole="department_prabandhak"
+                requireDepartment="vahan"
+              >
+                <Layout>
+                  <VahanCreateRequest />
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/pravas"
             element={
-              <ProtectedRoute requireRole="department_prabandhak" requireDepartment="pravas">
+              <ProtectedRoute
+                requireRole="department_prabandhak"
+                requireDepartment="pravas"
+              >
                 <Layout>
                   <DepartmentPlaceholder department="pravas" />
                 </Layout>
@@ -68,7 +99,10 @@ export default function App() {
           <Route
             path="/aviation"
             element={
-              <ProtectedRoute requireRole="department_prabandhak" requireDepartment="aviation">
+              <ProtectedRoute
+                requireRole="department_prabandhak"
+                requireDepartment="aviation"
+              >
                 <Layout>
                   <DepartmentPlaceholder department="aviation" />
                 </Layout>
@@ -78,7 +112,10 @@ export default function App() {
           <Route
             path="/hotel"
             element={
-              <ProtectedRoute requireRole="department_prabandhak" requireDepartment="hotel">
+              <ProtectedRoute
+                requireRole="department_prabandhak"
+                requireDepartment="hotel"
+              >
                 <Layout>
                   <DepartmentPlaceholder department="hotel" />
                 </Layout>
@@ -88,7 +125,10 @@ export default function App() {
           <Route
             path="/protocol"
             element={
-              <ProtectedRoute requireRole="department_prabandhak" requireDepartment="protocol">
+              <ProtectedRoute
+                requireRole="department_prabandhak"
+                requireDepartment="protocol"
+              >
                 <Layout>
                   <DepartmentPlaceholder department="protocol" />
                 </Layout>
