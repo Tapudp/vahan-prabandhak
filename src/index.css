@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --accent: #1F5F9E;
+  --accent-soft: #e8f1fa;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-paper text-ink font-sans;
+    font-feature-settings: 'ss01', 'cv11';
+  }
+
+  h1, h2, h3, h4 {
+    @apply font-display tracking-tight;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-md
+           font-medium text-sm transition-all duration-150
+           focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2
+           focus-visible:ring-offset-paper focus-visible:ring-ink
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-primary {
+    @apply btn bg-ink text-paper hover:bg-ink-soft active:scale-[0.98];
+  }
+
+  .btn-secondary {
+    @apply btn bg-paper-soft text-ink hover:bg-paper-sunken border border-ink/10;
+  }
+
+  .btn-ghost {
+    @apply btn text-ink hover:bg-paper-soft;
+  }
+
+  .card {
+    @apply bg-paper border border-ink/10 rounded-lg shadow-card;
+  }
+
+  .input {
+    @apply w-full px-3.5 py-2.5 bg-paper border border-ink/15 rounded-md
+           text-ink placeholder:text-ink-mute text-sm
+           focus:outline-none focus:border-ink/40 focus:ring-2 focus:ring-ink/5
+           transition-colors;
+  }
+
+  .label {
+    @apply block text-xs font-medium text-ink-mute uppercase tracking-wide mb-1.5;
+  }
+}
+
+/* Subtle noise texture for paper feel — optional atmosphere */
+.paper-grain {
+  background-image: radial-gradient(circle at 1px 1px, rgba(0,0,0,0.015) 1px, transparent 0);
+  background-size: 20px 20px;
+}
