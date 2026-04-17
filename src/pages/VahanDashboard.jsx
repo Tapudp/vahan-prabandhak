@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
+import Modal from "../components/Modal";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 
@@ -18,8 +19,10 @@ export default function VahanDashboard() {
       .select(
         `
         id, pickup_datetime, pickup_address, neta_name, neta_mobile,
-        status, notes, created_at,
-        vahan_request_items ( id, vehicle_category, quantity, notes )
+        status, notes, created_at, tenant_id,
+        vahan_request_items ( id, vehicle_category, quantity, notes ),
+        vahan_vehicles ( id, registration_no, vehicle_type, driver_name, driver_mobile, submitted_at ),
+        vendor_form_tokens ( id, token, expires_at, used_at )
       `,
       )
       .eq("tenant_id", tenant?.id)
@@ -33,6 +36,34 @@ export default function VahanDashboard() {
 
   useEffect(() => {
     if (tenant?.id) loadRequests();
+  }, [tenant?.id, loadRequests]);
+
+  // Realtime: listen for changes to vahan_requests and vahan_vehicles
+  useEffect(() => {
+    if (!tenant?.id) return;
+
+    const channel = supabase
+      .channel("vahan-realtime")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "vahan_requests",
+          filter: `tenant_id=eq.${tenant.id}`,
+        },
+        () => loadRequests(),
+      )
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "vahan_vehicles" },
+        () => loadRequests(),
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [tenant?.id, loadRequests]);
 
   return (
@@ -99,7 +130,7 @@ export default function VahanDashboard() {
       {!loading && requests.length > 0 && (
         <div className="space-y-3">
           {requests.map((r) => (
-            <RequestCard key={r.id} request={r} />
+            <RequestCard key={r.id} request={r} onRefresh={loadRequests} />
           ))}
         </div>
       )}
@@ -107,93 +138,306 @@ export default function VahanDashboard() {
   );
 }
 
-function RequestCard({ request: r }) {
+// ─── Request Card ────────────────────────────────────────────────
+
+function RequestCard({ request: r, onRefresh }) {
+  const { user } = useAuth();
   const items = r.vahan_request_items || [];
+  const vehicles = r.vahan_vehicles || [];
+  const tokens = r.vendor_form_tokens || [];
   const totalVehicles = items.reduce((sum, it) => sum + it.quantity, 0);
   const pickupDate = new Date(r.pickup_datetime);
   const isToday = new Date().toDateString() === pickupDate.toDateString();
   const isPast = pickupDate < new Date() && !isToday;
 
+  const [showLinkModal, setShowLinkModal] = useState(false);
+  const [generatedLink, setGeneratedLink] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  // Find active (unused, not expired) token
+  const activeToken = tokens.find(
+    (t) => !t.used_at && new Date(t.expires_at) > new Date(),
+  );
+
+  async function handleGenerateLink() {
+    setGenerating(true);
+
+    // Generate a random token
+    const token =
+      crypto.randomUUID().replace(/-/g, "") +
+      crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(); // 72 hours
+
+    const { error: tokenErr } = await supabase
+      .from("vendor_form_tokens")
+      .insert({
+        vahan_request_id: r.id,
+        token,
+        expires_at: expiresAt,
+        created_by: user.id,
+      });
+
+    if (tokenErr) {
+      console.error("[vahan] token create error:", tokenErr);
+      setGenerating(false);
+      return;
+    }
+
+    // Update request status to sent_to_vendor
+    if (r.status === "draft") {
+      await supabase
+        .from("vahan_requests")
+        .update({ status: "sent_to_vendor" })
+        .eq("id", r.id);
+    }
+
+    const link = `${window.location.origin}/vendor/${token}`;
+    setGeneratedLink(link);
+    setShowLinkModal(true);
+    setGenerating(false);
+    onRefresh();
+  }
+
+  function handleShowExistingLink() {
+    if (activeToken) {
+      setGeneratedLink(`${window.location.origin}/vendor/${activeToken.token}`);
+      setShowLinkModal(true);
+    }
+  }
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(generatedLink);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback: select text
+    }
+  }
+
+  async function handleConfirm() {
+    setConfirming(true);
+    const { error } = await supabase
+      .from("vahan_requests")
+      .update({ status: "confirmed_by_incharge" })
+      .eq("id", r.id);
+    setConfirming(false);
+    if (!error) onRefresh();
+  }
+
+  // What actions are available based on status
+  const canGenerateLink = ["draft", "sent_to_vendor"].includes(r.status);
+  const canConfirm = r.status === "vendor_submitted";
+  const hasVehicles = vehicles.length > 0;
+
   return (
-    <div
-      className={`card p-4 sm:p-5 transition-colors ${isPast ? "opacity-70" : ""}`}
-    >
-      <div className="flex items-start justify-between gap-3 mb-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-display text-base leading-tight">
-              {r.neta_name || "No neta assigned"}
-            </span>
-            <StatusPill status={r.status} />
-          </div>
-          {r.neta_mobile && (
-            <div className="text-xs text-ink-mute font-mono mt-0.5">
-              {r.neta_mobile}
+    <div className={`card transition-colors ${isPast ? "opacity-70" : ""}`}>
+      <div className="p-4 sm:p-5">
+        {/* Header row */}
+        <div className="flex items-start justify-between gap-3 mb-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-display text-base leading-tight">
+                {r.neta_name || "No neta assigned"}
+              </span>
+              <StatusPill status={r.status} />
             </div>
+            {r.neta_mobile && (
+              <div className="text-xs text-ink-mute font-mono mt-0.5">
+                {r.neta_mobile}
+              </div>
+            )}
+          </div>
+          <div className="text-right shrink-0">
+            <div
+              className={`text-sm font-medium ${isToday ? "text-amber-700" : ""}`}
+            >
+              {isToday && "🔸 "}
+              {pickupDate.toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                year:
+                  pickupDate.getFullYear() !== new Date().getFullYear()
+                    ? "numeric"
+                    : undefined,
+              })}
+            </div>
+            <div className="text-xs text-ink-mute">
+              {pickupDate.toLocaleTimeString("en-IN", {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Address */}
+        <div className="text-sm text-ink-mute mb-3">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            className="inline -mt-0.5 mr-1"
+            aria-hidden
+          >
+            <path
+              d="M6 1C3.79 1 2 2.79 2 5C2 8 6 11 6 11C6 11 10 8 10 5C10 2.79 8.21 1 6 1ZM6 6.5C5.17 6.5 4.5 5.83 4.5 5C4.5 4.17 5.17 3.5 6 3.5C6.83 3.5 7.5 4.17 7.5 5C7.5 5.83 6.83 6.5 6 6.5Z"
+              fill="currentColor"
+            />
+          </svg>
+          {r.pickup_address}
+        </div>
+
+        {/* Vehicle requirement pills */}
+        {items.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {items.map((it) => (
+              <span
+                key={it.id}
+                className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-paper-soft text-ink-mute font-medium"
+              >
+                <span className="font-mono text-ink">{it.quantity}×</span>
+                {it.vehicle_category}
+              </span>
+            ))}
+            <span className="text-[11px] text-ink-mute self-center ml-1">
+              ({totalVehicles} vehicle{totalVehicles === 1 ? "" : "s"})
+            </span>
+          </div>
+        )}
+
+        {r.notes && (
+          <p className="text-xs text-ink-mute mb-3 italic">{r.notes}</p>
+        )}
+
+        {/* Vendor-submitted vehicles (collapsible if many) */}
+        {hasVehicles && (
+          <div className="mt-3 pt-3 border-t border-ink/10">
+            <button
+              type="button"
+              onClick={() => setExpanded(!expanded)}
+              className="flex items-center gap-2 text-xs font-medium text-ink-mute hover:text-ink transition-colors w-full text-left"
+            >
+              <svg
+                width="10"
+                height="10"
+                viewBox="0 0 10 10"
+                className={`transition-transform ${expanded ? "rotate-90" : ""}`}
+                aria-hidden
+              >
+                <path
+                  d="M3 1.5L7 5L3 8.5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {vehicles.length} vehicle{vehicles.length === 1 ? "" : "s"}{" "}
+              submitted by vendor
+            </button>
+
+            {expanded && (
+              <div className="mt-2 space-y-2">
+                {vehicles.map((v) => (
+                  <div
+                    key={v.id}
+                    className="flex items-center gap-3 p-2.5 rounded-md bg-paper-soft/60 text-sm"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="font-mono text-xs text-ink font-medium">
+                        {v.registration_no}
+                      </div>
+                      <div className="text-xs text-ink-mute">
+                        {v.vehicle_type}
+                      </div>
+                    </div>
+                    <div className="text-right min-w-0">
+                      <div className="text-xs font-medium truncate">
+                        {v.driver_name}
+                      </div>
+                      <div className="text-xs text-ink-mute font-mono">
+                        {v.driver_mobile}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Action buttons */}
+        <div className="flex flex-wrap items-center gap-2 mt-4">
+          {canGenerateLink && !activeToken && (
+            <button
+              className="btn-primary text-xs"
+              onClick={handleGenerateLink}
+              disabled={generating}
+            >
+              {generating ? "Generating…" : "Generate vendor link"}
+            </button>
+          )}
+
+          {canGenerateLink && activeToken && (
+            <button
+              className="btn-secondary text-xs"
+              onClick={handleShowExistingLink}
+            >
+              Show vendor link
+            </button>
+          )}
+
+          {canConfirm && (
+            <button
+              className="btn-primary text-xs"
+              onClick={handleConfirm}
+              disabled={confirming}
+            >
+              {confirming ? "Confirming…" : "Confirm submission"}
+            </button>
           )}
         </div>
-        <div className="text-right shrink-0">
-          <div
-            className={`text-sm font-medium ${isToday ? "text-amber-700" : ""}`}
-          >
-            {isToday && "🔸 "}
-            {pickupDate.toLocaleDateString("en-IN", {
-              day: "numeric",
-              month: "short",
-              year:
-                pickupDate.getFullYear() !== new Date().getFullYear()
-                  ? "numeric"
-                  : undefined,
-            })}
-          </div>
-          <div className="text-xs text-ink-mute">
-            {pickupDate.toLocaleTimeString("en-IN", {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </div>
-        </div>
       </div>
 
-      <div className="text-sm text-ink-mute mb-3">
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 12 12"
-          className="inline -mt-0.5 mr-1"
-          aria-hidden
-        >
-          <path
-            d="M6 1C3.79 1 2 2.79 2 5C2 8 6 11 6 11C6 11 10 8 10 5C10 2.79 8.21 1 6 1ZM6 6.5C5.17 6.5 4.5 5.83 4.5 5C4.5 4.17 5.17 3.5 6 3.5C6.83 3.5 7.5 4.17 7.5 5C7.5 5.83 6.83 6.5 6 6.5Z"
-            fill="currentColor"
+      {/* Vendor link modal */}
+      <Modal
+        open={showLinkModal}
+        onClose={() => setShowLinkModal(false)}
+        title="Vendor form link"
+      >
+        <p className="text-sm text-ink-mute mb-4">
+          Share this link with the vendor via WhatsApp or SMS. They can fill
+          vehicle and driver details without needing to log in.
+        </p>
+
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            readOnly
+            value={generatedLink}
+            className="input font-mono text-[12px] flex-1"
+            onClick={(e) => e.target.select()}
           />
-        </svg>
-        {r.pickup_address}
-      </div>
-
-      {items.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {items.map((it) => (
-            <span
-              key={it.id}
-              className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md bg-paper-soft text-ink-mute font-medium"
-            >
-              <span className="font-mono text-ink">{it.quantity}×</span>
-              {it.vehicle_category}
-            </span>
-          ))}
-          <span className="text-[11px] text-ink-mute self-center ml-1">
-            ({totalVehicles} vehicle{totalVehicles === 1 ? "" : "s"})
-          </span>
+          <button className="btn-primary shrink-0 text-xs" onClick={handleCopy}>
+            {copied ? "Copied!" : "Copy"}
+          </button>
         </div>
-      )}
 
-      {r.notes && (
-        <p className="text-xs text-ink-mute mt-2 italic">{r.notes}</p>
-      )}
+        <p className="text-[11px] text-ink-mute mt-3">
+          This link expires in 72 hours and can only be used once.
+        </p>
+      </Modal>
     </div>
   );
 }
+
+// ─── Status Pill ─────────────────────────────────────────────────
 
 function StatusPill({ status }) {
   const label = (status || "").replace(/_/g, " ");

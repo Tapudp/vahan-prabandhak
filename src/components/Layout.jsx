@@ -152,8 +152,8 @@ export default function Layout({ children }) {
 
       <footer className="border-t border-ink/10 py-4">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 text-[11px] text-ink-mute flex justify-between">
-          <span>Pravas · Phase 1</span>
-          <span className="font-mono">v0.2.0</span>
+          <span>Pravas · Phase 2</span>
+          <span className="font-mono">v0.3.0</span>
         </div>
       </footer>
     </div>

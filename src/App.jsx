@@ -14,6 +14,7 @@ import AdminUsers from "./pages/AdminUsers";
 import MukhyaDashboard from "./pages/MukhyaDashboard";
 import VahanDashboard from "./pages/VahanDashboard";
 import VahanCreateRequest from "./pages/VahanCreateRequest";
+import VendorForm from "./pages/VendorForm";
 import DepartmentPlaceholder from "./pages/DepartmentPlaceholder";
 
 export default function App() {
@@ -25,6 +26,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/select-role" element={<SelectRole />} />
           <Route path="/no-profile" element={<NoProfile />} />
+          <Route path="/vendor/:token" element={<VendorForm />} />
 
           {/* Authenticated + role-selected routes share the Layout */}
           <Route
