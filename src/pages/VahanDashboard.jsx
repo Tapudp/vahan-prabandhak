@@ -150,11 +150,21 @@ function RequestCard({ request: r, onRefresh }) {
   const isToday = new Date().toDateString() === pickupDate.toDateString();
   const isPast = pickupDate < new Date() && !isToday;
 
+  // T-2hr reminder
+  const hoursUntilPickup = (pickupDate - new Date()) / (1000 * 60 * 60);
+  const showReminder =
+    hoursUntilPickup > 0 &&
+    hoursUntilPickup <= 2 &&
+    ["confirmed_by_incharge", "details_sent_to_neta"].includes(r.status);
+
   const [showLinkModal, setShowLinkModal] = useState(false);
+  const [showNetaModal, setShowNetaModal] = useState(false);
+  const [showDriverModal, setShowDriverModal] = useState(false);
   const [generatedLink, setGeneratedLink] = useState("");
   const [generating, setGenerating] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
   // Find active (unused, not expired) token
@@ -164,13 +174,10 @@ function RequestCard({ request: r, onRefresh }) {
 
   async function handleGenerateLink() {
     setGenerating(true);
-
-    // Generate a random token
     const token =
       crypto.randomUUID().replace(/-/g, "") +
       crypto.randomUUID().replace(/-/g, "").slice(0, 8);
-
-    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(); // 72 hours
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
 
     const { error: tokenErr } = await supabase
       .from("vendor_form_tokens")
@@ -187,7 +194,6 @@ function RequestCard({ request: r, onRefresh }) {
       return;
     }
 
-    // Update request status to sent_to_vendor
     if (r.status === "draft") {
       await supabase
         .from("vahan_requests")
@@ -209,13 +215,13 @@ function RequestCard({ request: r, onRefresh }) {
     }
   }
 
-  async function handleCopy() {
+  async function handleCopyText(text, label) {
     try {
-      await navigator.clipboard.writeText(generatedLink);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(text);
+      setCopied(label);
+      setTimeout(() => setCopied(""), 2000);
     } catch {
-      // Fallback: select text
+      /* noop */
     }
   }
 
@@ -229,13 +235,81 @@ function RequestCard({ request: r, onRefresh }) {
     if (!error) onRefresh();
   }
 
-  // What actions are available based on status
+  async function handleUpdateStatus(newStatus) {
+    setUpdatingStatus(true);
+    const { error } = await supabase
+      .from("vahan_requests")
+      .update({ status: newStatus })
+      .eq("id", r.id);
+    setUpdatingStatus(false);
+    if (!error) onRefresh();
+  }
+
+  // ── Build shareable messages ──
+
+  const netaMessage = buildNetaMessage(r, vehicles, pickupDate);
+  const driverMessage = buildDriverMessage(r, pickupDate);
+
+  // ── Status-based action logic ──
   const canGenerateLink = ["draft", "sent_to_vendor"].includes(r.status);
   const canConfirm = r.status === "vendor_submitted";
+  const canShareWithNeta =
+    [
+      "confirmed_by_incharge",
+      "details_sent_to_neta",
+      "driver_notified",
+    ].includes(r.status) && vehicles.length > 0;
+  const canShareWithDriver = [
+    "confirmed_by_incharge",
+    "details_sent_to_neta",
+    "driver_notified",
+  ].includes(r.status);
+  const canMarkNetaSent = r.status === "confirmed_by_incharge";
+  const canMarkDriverNotified = [
+    "confirmed_by_incharge",
+    "details_sent_to_neta",
+  ].includes(r.status);
+  const netaAlreadySent = ["details_sent_to_neta", "driver_notified"].includes(
+    r.status,
+  );
+  const driverAlreadyNotified = r.status === "driver_notified";
   const hasVehicles = vehicles.length > 0;
 
   return (
     <div className={`card transition-colors ${isPast ? "opacity-70" : ""}`}>
+      {/* T-2hr reminder banner */}
+      {showReminder && (
+        <div className="px-4 sm:px-5 py-2.5 bg-amber-50 border-b border-amber-200/50 flex items-center gap-2 text-xs text-amber-800">
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+            <circle
+              cx="7"
+              cy="7"
+              r="6"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.25"
+            />
+            <path
+              d="M7 3.5V7.5L9.5 9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.25"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span className="font-medium">
+            Pickup in{" "}
+            {hoursUntilPickup < 1
+              ? `${Math.round(hoursUntilPickup * 60)} min`
+              : `${Math.round(hoursUntilPickup * 10) / 10} hrs`}
+          </span>
+          {r.status === "confirmed_by_incharge" && (
+            <span className="text-amber-600">— Driver not yet notified</span>
+          )}
+        </div>
+      )}
+
       <div className="p-4 sm:p-5">
         {/* Header row */}
         <div className="flex items-start justify-between gap-3 mb-2">
@@ -314,7 +388,7 @@ function RequestCard({ request: r, onRefresh }) {
           <p className="text-xs text-ink-mute mb-3 italic">{r.notes}</p>
         )}
 
-        {/* Vendor-submitted vehicles (collapsible if many) */}
+        {/* Vendor-submitted vehicles */}
         {hasVehicles && (
           <div className="mt-3 pt-3 border-t border-ink/10">
             <button
@@ -341,7 +415,6 @@ function RequestCard({ request: r, onRefresh }) {
               {vehicles.length} vehicle{vehicles.length === 1 ? "" : "s"}{" "}
               submitted by vendor
             </button>
-
             {expanded && (
               <div className="mt-2 space-y-2">
                 {vehicles.map((v) => (
@@ -383,7 +456,6 @@ function RequestCard({ request: r, onRefresh }) {
               {generating ? "Generating…" : "Generate vendor link"}
             </button>
           )}
-
           {canGenerateLink && activeToken && (
             <button
               className="btn-secondary text-xs"
@@ -392,7 +464,6 @@ function RequestCard({ request: r, onRefresh }) {
               Show vendor link
             </button>
           )}
-
           {canConfirm && (
             <button
               className="btn-primary text-xs"
@@ -402,10 +473,84 @@ function RequestCard({ request: r, onRefresh }) {
               {confirming ? "Confirming…" : "Confirm submission"}
             </button>
           )}
+          {canShareWithNeta && (
+            <button
+              className={`${netaAlreadySent ? "btn-secondary" : "btn-primary"} text-xs`}
+              onClick={() => setShowNetaModal(true)}
+            >
+              {netaAlreadySent && (
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+                  <path
+                    d="M2.5 6L5 8.5L9.5 3.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+              {netaAlreadySent ? "Neta details" : "Share with Neta"}
+            </button>
+          )}
+          {canShareWithDriver && (
+            <button
+              className={`${driverAlreadyNotified ? "btn-secondary" : "btn-secondary"} text-xs`}
+              onClick={() => setShowDriverModal(true)}
+            >
+              {driverAlreadyNotified && (
+                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+                  <path
+                    d="M2.5 6L5 8.5L9.5 3.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    fill="none"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+              {driverAlreadyNotified ? "Driver details" : "Share with Driver"}
+            </button>
+          )}
         </div>
+
+        {/* Status progression checkboxes */}
+        {(canMarkNetaSent || canMarkDriverNotified) && (
+          <div className="mt-3 pt-3 border-t border-ink/10 flex flex-wrap items-center gap-4">
+            {canMarkNetaSent && (
+              <button
+                onClick={() => handleUpdateStatus("details_sent_to_neta")}
+                disabled={updatingStatus}
+                className="flex items-center gap-2 text-xs text-ink-mute hover:text-ink transition-colors"
+              >
+                <span className="w-4 h-4 rounded border border-ink/20 flex items-center justify-center">
+                  {updatingStatus && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-ink animate-pulse" />
+                  )}
+                </span>
+                Mark details sent to Neta
+              </button>
+            )}
+            {canMarkDriverNotified && (
+              <button
+                onClick={() => handleUpdateStatus("driver_notified")}
+                disabled={updatingStatus}
+                className="flex items-center gap-2 text-xs text-ink-mute hover:text-ink transition-colors"
+              >
+                <span className="w-4 h-4 rounded border border-ink/20 flex items-center justify-center">
+                  {updatingStatus && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-ink animate-pulse" />
+                  )}
+                </span>
+                Mark driver notified
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Vendor link modal */}
+      {/* ── Vendor link modal ── */}
       <Modal
         open={showLinkModal}
         onClose={() => setShowLinkModal(false)}
@@ -415,7 +560,6 @@ function RequestCard({ request: r, onRefresh }) {
           Share this link with the vendor via WhatsApp or SMS. They can fill
           vehicle and driver details without needing to log in.
         </p>
-
         <div className="flex items-center gap-2">
           <input
             type="text"
@@ -424,17 +568,190 @@ function RequestCard({ request: r, onRefresh }) {
             className="input font-mono text-[12px] flex-1"
             onClick={(e) => e.target.select()}
           />
-          <button className="btn-primary shrink-0 text-xs" onClick={handleCopy}>
-            {copied ? "Copied!" : "Copy"}
+          <button
+            className="btn-primary shrink-0 text-xs"
+            onClick={() => handleCopyText(generatedLink, "link")}
+          >
+            {copied === "link" ? "Copied!" : "Copy"}
           </button>
         </div>
-
         <p className="text-[11px] text-ink-mute mt-3">
           This link expires in 72 hours and can only be used once.
         </p>
       </Modal>
+
+      {/* ── Neta summary modal ── */}
+      <Modal
+        open={showNetaModal}
+        onClose={() => setShowNetaModal(false)}
+        title="Share vehicle details with Neta"
+      >
+        {netaAlreadySent && (
+          <div className="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2 mb-3">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+              <path
+                d="M2.5 6L5 8.5L9.5 3.5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Details already sent to Neta
+          </div>
+        )}
+        <p className="text-sm text-ink-mute mb-3">
+          {netaAlreadySent ? (
+            "You can copy this message again to re-send if needed."
+          ) : (
+            <>
+              Copy this message and send it to{" "}
+              <strong>{r.neta_name || "the neta"}</strong> via WhatsApp or SMS.
+            </>
+          )}
+        </p>
+        <div className="relative">
+          <pre className="bg-paper-soft rounded-lg p-4 text-sm text-ink whitespace-pre-wrap font-sans leading-relaxed border border-ink/10">
+            {netaMessage}
+          </pre>
+          <button
+            className="absolute top-2 right-2 btn-primary text-xs py-1.5 px-3"
+            onClick={() => handleCopyText(netaMessage, "neta")}
+          >
+            {copied === "neta" ? "Copied!" : "Copy"}
+          </button>
+        </div>
+        {canMarkNetaSent && (
+          <button
+            className="btn-secondary w-full mt-4 text-xs"
+            onClick={() => {
+              handleUpdateStatus("details_sent_to_neta");
+              setShowNetaModal(false);
+            }}
+            disabled={updatingStatus}
+          >
+            Mark as sent to Neta
+          </button>
+        )}
+      </Modal>
+
+      {/* ── Driver summary modal ── */}
+      <Modal
+        open={showDriverModal}
+        onClose={() => setShowDriverModal(false)}
+        title="Share pickup details with Driver"
+      >
+        {driverAlreadyNotified && (
+          <div className="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2 mb-3">
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
+              <path
+                d="M2.5 6L5 8.5L9.5 3.5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                fill="none"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Driver already notified
+          </div>
+        )}
+        <p className="text-sm text-ink-mute mb-3">
+          {driverAlreadyNotified
+            ? "You can copy this message again to re-send if needed."
+            : "Copy this message and send it to the driver(s) via WhatsApp or SMS."}
+        </p>
+        <div className="relative">
+          <pre className="bg-paper-soft rounded-lg p-4 text-sm text-ink whitespace-pre-wrap font-sans leading-relaxed border border-ink/10">
+            {driverMessage}
+          </pre>
+          <button
+            className="absolute top-2 right-2 btn-primary text-xs py-1.5 px-3"
+            onClick={() => handleCopyText(driverMessage, "driver")}
+          >
+            {copied === "driver" ? "Copied!" : "Copy"}
+          </button>
+        </div>
+        {canMarkDriverNotified && (
+          <button
+            className="btn-secondary w-full mt-4 text-xs"
+            onClick={() => {
+              handleUpdateStatus("driver_notified");
+              setShowDriverModal(false);
+            }}
+            disabled={updatingStatus}
+          >
+            Mark driver as notified
+          </button>
+        )}
+      </Modal>
     </div>
   );
+}
+
+// ─── Message builders ────────────────────────────────────────────
+
+function buildNetaMessage(request, vehicles, pickupDate) {
+  const lines = [];
+  lines.push(`Namaste ${request.neta_name || "Sir/Madam"},`);
+  lines.push("");
+  lines.push("Your vehicle details for upcoming travel:");
+  lines.push("");
+  lines.push(
+    `Pickup: ${pickupDate.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })} at ${pickupDate.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`,
+  );
+  lines.push(`Address: ${request.pickup_address}`);
+  lines.push("");
+
+  if (vehicles.length > 0) {
+    lines.push(`Vehicles (${vehicles.length}):`);
+    vehicles.forEach((v, i) => {
+      lines.push(`${i + 1}. ${v.vehicle_type} — ${v.registration_no}`);
+      lines.push(`   Driver: ${v.driver_name} (${v.driver_mobile})`);
+    });
+  }
+
+  if (request.notes) {
+    lines.push("");
+    lines.push(`Note: ${request.notes}`);
+  }
+
+  lines.push("");
+  lines.push("— Vahan Vibhag");
+  return lines.join("\n");
+}
+
+function buildDriverMessage(request, pickupDate) {
+  const lines = [];
+  lines.push("Pickup assignment:");
+  lines.push("");
+  lines.push(
+    `Date: ${pickupDate.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}`,
+  );
+  lines.push(
+    `Time: ${pickupDate.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`,
+  );
+  lines.push(`Address: ${request.pickup_address}`);
+  lines.push("");
+
+  if (request.neta_name) {
+    lines.push(`Passenger: ${request.neta_name}`);
+  }
+  if (request.neta_mobile) {
+    lines.push(`Contact: ${request.neta_mobile}`);
+  }
+
+  if (request.notes) {
+    lines.push("");
+    lines.push(`Note: ${request.notes}`);
+  }
+
+  lines.push("");
+  lines.push("Please reach the location 15 minutes before pickup time.");
+  lines.push("");
+  lines.push("— Vahan Vibhag");
+  return lines.join("\n");
 }
 
 // ─── Status Pill ─────────────────────────────────────────────────
